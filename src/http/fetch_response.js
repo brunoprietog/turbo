@@ -42,39 +42,32 @@ export class FetchResponse {
   }
 
   get responseText() {
-    return this.#decodeBody()
+    const response = this.response.clone()
+    const decoder = this.isHTML && response.body && this.#decoderForContentType()
+    if (!decoder) return response.text()
+
+    return response.arrayBuffer().then((buffer) => {
+      const bytes = new Uint8Array(buffer)
+      // The UTF-8 byte order mark takes precedence over a declared charset.
+      if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+        return new TextDecoder().decode(bytes)
+      }
+
+      return decoder.decode(bytes)
+    })
   }
 
   get responseHTML() {
     if (this.isHTML) {
-      return this.#decodeBody()
+      return this.responseText
     } else {
       return Promise.resolve(undefined)
     }
   }
 
-  // Response#text always decodes the body as UTF-8, so when the Content-Type
-  // header declares another charset, decode the body stream with that charset.
-  async #decodeBody() {
-    const decoder = this.#decoderForContentType()
-    if (decoder) {
-      const reader = this.response.clone().body.getReader()
-      let text = ""
-      let done = false
-      while (!done) {
-        const result = await reader.read()
-        done = result.done
-        if (result.value) text += decoder.decode(result.value, { stream: true })
-      }
-      return text + decoder.decode()
-    } else {
-      return this.response.clone().text()
-    }
-  }
-
   #decoderForContentType() {
-    const charset = this.contentType?.match(/charset\s*=\s*"?([\w-]+)"?/i)?.[1]
-    if (charset && this.response.body) {
+    const charset = getCharset(this.contentType)
+    if (charset) {
       try {
         const decoder = new TextDecoder(charset)
         if (decoder.encoding !== "utf-8") return decoder
@@ -87,5 +80,17 @@ export class FetchResponse {
 
   header(name) {
     return this.response.headers.get(name)
+  }
+}
+
+function getCharset(contentType) {
+  if (!contentType) return
+
+  // Match each parameter so semicolons inside a quoted value are skipped.
+  const parameters = contentType.matchAll(/;\s*([^;=\s]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]*))/g)
+  for (const [, name, quotedValue, token] of parameters) {
+    if (name.toLowerCase() === "charset") {
+      return quotedValue?.replace(/\\(.)/g, "$1") ?? token
+    }
   }
 }
