@@ -36,6 +36,20 @@ test("non-HTML response text retains Fetch's UTF-8 decoding", async () => {
   assert.equal(await response.responseText, '{"word":"café"}')
 })
 
+test("overriding responseText does not alter responseHTML", async () => {
+  class CustomFetchResponse extends FetchResponse {
+    get responseText() {
+      return Promise.resolve("Custom response text")
+    }
+  }
+
+  const response = new CustomFetchResponse(new Response("Response HTML", {
+    headers: { "Content-Type": "text/html" }
+  }))
+
+  assert.equal(await response.responseHTML, "Response HTML")
+})
+
 function buildResponse(body, contentType) {
   return new FetchResponse(new Response(body, { headers: { "Content-Type": contentType } }))
 }

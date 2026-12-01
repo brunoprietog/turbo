@@ -42,8 +42,20 @@ export class FetchResponse {
   }
 
   get responseText() {
+    return this.#readText(this.isHTML)
+  }
+
+  get responseHTML() {
+    if (this.isHTML) {
+      return this.#readText(true)
+    } else {
+      return Promise.resolve(undefined)
+    }
+  }
+
+  #readText(isHTML) {
     const response = this.response.clone()
-    const decoder = this.isHTML && response.body && this.#decoderForContentType()
+    const decoder = isHTML && response.body && this.#decoderForContentType()
     if (!decoder) return response.text()
 
     return response.arrayBuffer().then((buffer) => {
@@ -55,14 +67,6 @@ export class FetchResponse {
 
       return decoder.decode(bytes)
     })
-  }
-
-  get responseHTML() {
-    if (this.isHTML) {
-      return this.responseText
-    } else {
-      return Promise.resolve(undefined)
-    }
   }
 
   #decoderForContentType() {
