@@ -1,4 +1,4 @@
-import { activateScriptElement, waitForLoad } from "../../util"
+import { activateScriptElement, deactivateNoscriptElements, waitForLoad } from "../../util"
 import { Renderer } from "../renderer"
 
 export class PageRenderer extends Renderer {
@@ -75,7 +75,7 @@ export class PageRenderer extends Renderer {
   }
 
   async replaceBody() {
-    this.#deactivateNoscriptElements()
+    deactivateNoscriptElements(this.newElement)
     await this.preservingPermanentElements(async () => {
       this.activateNewBody()
       await this.assignNewBody()
@@ -210,14 +210,6 @@ export class PageRenderer extends Renderer {
   }
 
   // Private
-
-  // DOMParser parses <noscript> contents as elements. Turn them into text before
-  // matching permanent elements or adopting the body, which can load images.
-  #deactivateNoscriptElements() {
-    for (const noscriptElement of this.newElement.querySelectorAll("noscript")) {
-      noscriptElement.textContent = noscriptElement.innerHTML
-    }
-  }
 
   get #hasCompatibleTrackedElements() {
     if (this.willRender) {

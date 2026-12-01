@@ -321,6 +321,43 @@ test("does not load images inside noscript elements", async ({ page }) => {
   expect(requests.filter((path) => path.endsWith("?noscript-tracking-pixel"))).toEqual([])
 })
 
+test("keeps noscript contents inert when rendering an error response", async ({ page }) => {
+  await page.route("**/nonexistent", (route) => route.fulfill({
+    status: 500,
+    contentType: "text/html",
+    body: `<!DOCTYPE html>
+      <html>
+        <head>
+          <noscript id="error-head-noscript">
+            <style>body { --black-if-noscript-evaluated: black }</style>
+          </noscript>
+        </head>
+        <body>
+          <h1>Error</h1>
+          <noscript id="error-body-noscript">
+            <style>body { --black-if-noscript-evaluated: black }</style>
+            <img src="/src/tests/fixtures/svg.svg?noscript-error-pixel" alt="">
+          </noscript>
+          <svg><noscript><rect width="1" height="1" /></noscript></svg>
+        </body>
+      </html>`
+  }))
+
+  const requests = []
+  page.on("request", (request) => {
+    if (new URL(request.url()).search === "?noscript-error-pixel") requests.push(request.url())
+  })
+
+  await page.click("#nonexistent-link")
+  await nextEventNamed(page, "turbo:render")
+
+  expect(await isNoscriptStylesheetEvaluated(page)).toEqual(false)
+  expect(await page.locator("#error-head-noscript").textContent()).toContain("<style>")
+  expect(await page.locator("#error-body-noscript").textContent()).toContain("<img")
+  expect(await page.locator("svg noscript rect").count()).toEqual(1)
+  expect(requests).toEqual([])
+})
+
 test("waits for CSS to be loaded before rendering", async ({ page }) => {
   let finishLoadingCSS = (_value) => {}
   const promise = new Promise((resolve) => {
