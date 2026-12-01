@@ -86,8 +86,8 @@ export class FetchResponse {
 function getCharset(contentType) {
   if (!contentType) return
 
-  // Match each parameter so semicolons inside a quoted value are skipped.
-  const parameters = contentType.matchAll(/;\s*([^;=\s]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]*))/g)
+  // A quoted value can include semicolons, including when the closing quote is missing.
+  const parameters = contentType.matchAll(/;\s*([^;=\s]+)\s*=\s*(?:"((?:[^"\\]|\\.|\\$)*)(?:"|$)|([^;]*))/g)
   for (const [, name, quotedValue, token] of parameters) {
     if (name.toLowerCase() === "charset") {
       return quotedValue?.replace(/\\(.)/g, "$1") ?? token

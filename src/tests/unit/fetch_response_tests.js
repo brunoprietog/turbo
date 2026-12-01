@@ -11,6 +11,9 @@ test("a quoted charset parameter determines the response encoding", async () => 
 for (const contentType of [
   "text/html; x-charset=windows-1252",
   'text/html; title="note; charset=windows-1252"',
+  'text/html; title="note; charset=windows-1252',
+  'text/html; title="note; charset=windows-1252\\',
+  'text/html; charset="windows-1252\\',
   "text/html; charset=windows-1252:unknown"
 ]) {
   test(`an absent or unsupported charset falls back to UTF-8 for ${contentType}`, async () => {
