@@ -75,6 +75,7 @@ export class PageRenderer extends Renderer {
   }
 
   async replaceBody() {
+    this.#deactivateNoscriptElements()
     await this.preservingPermanentElements(async () => {
       this.activateNewBody()
       await this.assignNewBody()
@@ -163,17 +164,8 @@ export class PageRenderer extends Renderer {
   }
 
   activateNewBody() {
-    this.deactivateNoscriptElements()
     document.adoptNode(this.newElement)
     this.activateNewBodyScriptElements()
-  }
-
-  // DOMParser parses <noscript> contents as elements. Turn them into text before
-  // adopting the body, because adopting an <img> starts loading it.
-  deactivateNoscriptElements() {
-    for (const noscriptElement of this.newElement.querySelectorAll("noscript")) {
-      noscriptElement.textContent = noscriptElement.innerHTML
-    }
   }
 
   activateNewBodyScriptElements() {
@@ -218,6 +210,14 @@ export class PageRenderer extends Renderer {
   }
 
   // Private
+
+  // DOMParser parses <noscript> contents as elements. Turn them into text before
+  // matching permanent elements or adopting the body, which can load images.
+  #deactivateNoscriptElements() {
+    for (const noscriptElement of this.newElement.querySelectorAll("noscript")) {
+      noscriptElement.textContent = noscriptElement.innerHTML
+    }
+  }
 
   get #hasCompatibleTrackedElements() {
     if (this.willRender) {

@@ -280,6 +280,15 @@ test("keeps the contents of noscript elements as text after navigation", async (
   expect(await page.locator("#lazy-load-noscript").textContent()).toContain("<img")
 })
 
+test("keeps permanent elements inside noscript elements as fallback text", async ({ page }) => {
+  await page.click("#body-noscript-tracking-link")
+  await nextEventNamed(page, "turbo:render")
+
+  expect(await page.locator("#permanent-noscript").textContent()).toContain(
+    '<div id="permanent" data-turbo-permanent="">Fallback content</div>'
+  )
+})
+
 test("does not evaluate stylesheet elements inside noscript elements with mixed content", async ({ page }) => {
   await page.click("#body-noscript-content-link")
   await nextEventNamed(page, "turbo:render")
