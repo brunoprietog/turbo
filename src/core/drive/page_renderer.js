@@ -69,9 +69,9 @@ export class PageRenderer extends Renderer {
     await mergedHeadElements
     await newStylesheetElements
 
-    // if (this.willRender) {
-    //   this.removeUnusedDynamicStylesheetElements()
-    // }
+    if (this.willRender) {
+      this.removeUnusedDynamicStylesheetElements()
+    }
   }
 
   async replaceBody() {
@@ -85,92 +85,21 @@ export class PageRenderer extends Renderer {
     return this.currentHeadSnapshot.trackedElementSignature == this.newHeadSnapshot.trackedElementSignature
   }
 
-  // async copyNewHeadStylesheetElements() {
-  //   const loadingElements = []
-  //
-  //   for (const element of this.newHeadStylesheetElements) {
-  //     loadingElements.push(waitForLoad(element))
-  //
-  //     document.head.appendChild(element)
-  //   }
-  //
-  //   await Promise.all(loadingElements)
-  // }
-
-  removeFingerprint(url) {
-    if (!url) { return url }
-    return url.replace(/-[0-9a-f]{7,128}(\.digested)?\.css$/, ".css")
-  }
-
-  stylesheetElementIsDynamic(element) {
-    return element.getAttribute("data-turbo-track") == "dynamic" &&
-      element.getAttribute("href") != null
-  }
-
   async copyNewHeadStylesheetElements() {
     const loadingElements = []
-    const preloadElements = []
+    const stylesheetElements = this.newHeadStylesheetElements
+    const hasOnlyDynamicStylesheets = stylesheetElements.length > 0 && stylesheetElements.every(stylesheetIsDynamic)
+    const insertionPoints = this.willRender && hasOnlyDynamicStylesheets ?
+      this.#dynamicStylesheetInsertionPoints() :
+      undefined
 
-    const newStylesheetElements = this.newHeadStylesheetElements.filter(this.stylesheetElementIsDynamic)
-    const oldStylesheetElements = this.currentHeadSnapshot.getStylesheetElementsNotInSnapshot(this.newHeadSnapshot).filter(this.stylesheetElementIsDynamic)
+    for (const element of stylesheetElements) {
+      loadingElements.push(waitForLoad(element))
 
-    const oldElementIndex = Object.fromEntries(oldStylesheetElements.map(element => [this.removeFingerprint(element.getAttribute("href")), element]))
-
-    let lastStylesheetElement = null
-
-    for (const newElement of newStylesheetElements) {
-      const newHref = newElement.getAttribute("href")
-      const hrefWithoutFingerprint = this.removeFingerprint(newHref)
-      const oldElement = oldElementIndex[hrefWithoutFingerprint]
-      const oldHref = oldElement && oldElement.getAttribute("href")
-
-      if (oldHref == newHref) {
-        console.log(`Skipping ${newHref}`)
-        delete oldElementIndex[hrefWithoutFingerprint]
-        continue
-      }
-
-      // Convert the link tag to a preload so that it can be enabled at the same
-      // time as others (after everything has loaded) and any old stylesheets can
-      // be removed at the same time as well.
-      newElement.setAttribute("as", "style")
-      newElement.setAttribute("rel", "preload")
-      preloadElements.push(newElement)
-
-      loadingElements.push(waitForLoad(newElement))
-
-      if (oldElement) {
-        console.log(`Updating ${oldElement.getAttribute("href")} to ${newHref}`)
-
-        oldElement.after(newElement)
-      } else {
-        console.log(`Appending ${newHref} after`, lastStylesheetElement)
-
-        // Ensure that the new elements maintain their order as much as possible
-        if (lastStylesheetElement) {
-          lastStylesheetElement.after(newElement)
-        } else {
-          document.head.appendChild(newElement)
-        }
-      }
-
-      lastStylesheetElement = newElement
+      document.head.insertBefore(element, insertionPoints?.get(element) ?? null)
     }
 
     await Promise.all(loadingElements)
-
-    for (const element of Object.values(oldElementIndex)) {
-      console.log(`Removing ${element.getAttribute("href")}`)
-
-      element.remove()
-    }
-
-    for (const element of preloadElements) {
-      console.log(`Converting preload ${element.getAttribute("href")}`)
-
-      element.setAttribute("rel", "stylesheet")
-      element.removeAttribute("as")
-    }
   }
 
   copyNewHeadScriptElements() {
@@ -179,11 +108,11 @@ export class PageRenderer extends Renderer {
     }
   }
 
-  // removeUnusedDynamicStylesheetElements() {
-  //   for (const element of this.unusedDynamicStylesheetElements) {
-  //     document.head.removeChild(element)
-  //   }
-  // }
+  removeUnusedDynamicStylesheetElements() {
+    for (const element of this.unusedDynamicStylesheetElements) {
+      document.head.removeChild(element)
+    }
+  }
 
   async mergeProvisionalElements() {
     if (this.willRender) {
@@ -266,9 +195,7 @@ export class PageRenderer extends Renderer {
   }
 
   get unusedDynamicStylesheetElements() {
-    return this.oldHeadStylesheetElements.filter((element) => {
-      return element.getAttribute("data-turbo-track") === "dynamic"
-    })
+    return this.oldHeadStylesheetElements.filter(stylesheetIsDynamic)
   }
 
   get oldHeadStylesheetElements() {
@@ -296,6 +223,49 @@ export class PageRenderer extends Renderer {
   }
 
   // Private
+
+  #dynamicStylesheetInsertionPoints() {
+    const insertionPoints = new Map()
+    const currentElements = this.currentHeadSnapshot.detailsByOuterHTML
+    const incomingElements = this.newHeadSnapshot.detailsByOuterHTML
+    const liveStylesheets = new Set()
+    let lastOmittedStylesheet
+    let followingStylesheet
+
+    for (const element of document.head.querySelectorAll(":scope > style, :scope > link[rel~=stylesheet]")) {
+      const { outerHTML } = element
+      if (liveStylesheets.has(outerHTML)) return
+      liveStylesheets.add(outerHTML)
+
+      if (!stylesheetIsDynamic(element) && !(outerHTML in incomingElements)) {
+        lastOmittedStylesheet = element
+      }
+    }
+
+    for (const [outerHTML, { type, elements: [element, duplicate] }] of Object.entries(incomingElements).reverse()) {
+      if (type !== "stylesheet") continue
+      if (duplicate) return
+
+      const currentElement = currentElements[outerHTML]?.elements[0]
+      if (currentElement?.parentNode === document.head) {
+        if (
+          followingStylesheet &&
+          (currentElement.compareDocumentPosition(followingStylesheet) & Node.DOCUMENT_POSITION_PRECEDING)
+        ) return
+
+        followingStylesheet = currentElement
+      } else if (followingStylesheet) {
+        if (
+          lastOmittedStylesheet &&
+          (followingStylesheet.compareDocumentPosition(lastOmittedStylesheet) & Node.DOCUMENT_POSITION_FOLLOWING)
+        ) return
+
+        insertionPoints.set(element, followingStylesheet)
+      }
+    }
+
+    return insertionPoints
+  }
 
   get #hasCompatibleTrackedElements() {
     if (this.willRender) {
@@ -398,4 +368,8 @@ export class PageRenderer extends Renderer {
     }
     return false
   }
+}
+
+function stylesheetIsDynamic(element) {
+  return element.getAttribute("data-turbo-track") === "dynamic"
 }
