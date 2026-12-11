@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="csp-nonce" content="page-nonce">
     <title>CSP injection destination</title>
+    <link id="turbo-preload" rel="preload" as="script" href="/dist/turbo.es2017-umd.js" nonce="page-nonce">
     <script nonce="page-nonce" src="/dist/turbo.es2017-umd.js" data-turbo-track="reload"></script>
     <script nonce="page-nonce">window.headTrustedRuns = (window.headTrustedRuns || 0) + 1</script>
     <script nonce="attacker-guess">window.headInjectedRan = true</script>

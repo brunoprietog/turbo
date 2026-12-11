@@ -25,6 +25,28 @@ test("a Turbo visit does not run scripts the page's policy would block", async (
   })
 })
 
+test("a Turbo visit keeps a matching head preload with a hidden nonce", async ({ page }) => {
+  await page.goto("/__turbo/csp_injection/source")
+  const preload = await page.locator("#turbo-preload").elementHandle()
+
+  await page.click("#destination")
+  await expect(page.locator("h1")).toHaveText("Destination")
+
+  expect(await preload.evaluate((element) => element.isConnected)).toBe(true)
+})
+
+test("a promoted frame visit keeps a matching head preload with a hidden nonce", async ({ page }) => {
+  await page.goto("/__turbo/csp_injection/source")
+  const preload = await page.locator("#turbo-preload").elementHandle()
+
+  await page.locator("#frame-link").evaluate((element) => element.dataset.turboAction = "advance")
+  await page.click("#frame-link")
+  await expect(page).toHaveTitle("CSP injection frame")
+
+  expect(await preload.evaluate((element) => element.isConnected)).toBe(true)
+  await expect(page.locator("#turbo-preload")).toHaveCount(1)
+})
+
 test("a restoration visit runs the trusted scripts again and still blocks the rest", async ({ page }) => {
   await visitDestination(page)
   await page.click("#source")

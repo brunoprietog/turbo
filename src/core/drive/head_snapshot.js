@@ -5,7 +5,7 @@ export class HeadSnapshot extends Snapshot {
   detailsByOuterHTML = this.children
     .filter((element) => !elementIsNoscript(element))
     .reduce((result, element) => {
-      const outerHTML = outerHTMLWithoutNonce(element)
+      const { outerHTML } = elementWithBlankNonce(element)
       const details =
         outerHTML in result
           ? result[outerHTML]
@@ -102,12 +102,12 @@ function elementIsMetaElementWithName(element, name) {
 
 // Compare elements as if their nonces were blank, without blanking the
 // elements themselves: a script's nonce decides whether it may run.
-function outerHTMLWithoutNonce(element) {
-  if (element.hasAttribute("nonce")) {
+export function elementWithBlankNonce(element) {
+  if (element.getAttribute("nonce")) {
     const clone = element.cloneNode(true)
     clone.setAttribute("nonce", "")
-    return clone.outerHTML
+    return clone
   } else {
-    return element.outerHTML
+    return element
   }
 }
