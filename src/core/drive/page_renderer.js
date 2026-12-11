@@ -1,6 +1,6 @@
 import { activateScriptElement, elementIsStylesheet, waitForLoad } from "../../util"
 import { Renderer } from "../renderer"
-import { elementWithBlankNonce } from "./head_snapshot"
+import { HeadSnapshot } from "./head_snapshot"
 
 export class PageRenderer extends Renderer {
   #reloadLocation
@@ -129,7 +129,7 @@ export class PageRenderer extends Renderer {
   }
 
   isCurrentElementInElementList(element, elementList) {
-    const comparableElement = elementWithBlankNonce(element)
+    const comparableElement = HeadSnapshot.elementWithBlankNonce(element)
 
     for (const [index, newElement] of elementList.entries()) {
       // if title element...
@@ -144,7 +144,7 @@ export class PageRenderer extends Renderer {
       }
 
       // if any other element...
-      if (comparableElement.isEqualNode(elementWithBlankNonce(newElement))) {
+      if (comparableElement.isEqualNode(HeadSnapshot.elementWithBlankNonce(newElement))) {
         elementList.splice(index, 1)
         return true
       }
@@ -264,9 +264,9 @@ export class PageRenderer extends Renderer {
     const suppliedElements = this.#getProvisionalElementsInDocumentOrder(this.newHeadSnapshot)
     const unusedElements = [...currentElements]
     const mergedElements = suppliedElements.map((element) => {
-      const comparableElement = elementWithBlankNonce(element)
+      const comparableElement = HeadSnapshot.elementWithBlankNonce(element)
       const index = unusedElements.findIndex((currentElement) =>
-        comparableElement.isEqualNode(elementWithBlankNonce(currentElement))
+        comparableElement.isEqualNode(HeadSnapshot.elementWithBlankNonce(currentElement))
       )
       return index < 0 ? element : unusedElements.splice(index, 1)[0]
     })

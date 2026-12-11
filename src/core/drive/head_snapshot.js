@@ -2,10 +2,22 @@ import { elementIsStylesheet } from "../../util"
 import { Snapshot } from "../snapshot"
 
 export class HeadSnapshot extends Snapshot {
+  // Compare elements as if their nonces were blank while preserving the original
+  // elements' nonces for CSP enforcement.
+  static elementWithBlankNonce(element) {
+    if (element.getAttribute("nonce")) {
+      const clone = element.cloneNode(true)
+      clone.setAttribute("nonce", "")
+      return clone
+    } else {
+      return element
+    }
+  }
+
   detailsByOuterHTML = this.children
     .filter((element) => !elementIsNoscript(element))
     .reduce((result, element) => {
-      const { outerHTML } = elementWithBlankNonce(element)
+      const { outerHTML } = HeadSnapshot.elementWithBlankNonce(element)
       const details =
         outerHTML in result
           ? result[outerHTML]
@@ -98,16 +110,4 @@ function elementIsNoscript(element) {
 function elementIsMetaElementWithName(element, name) {
   const tagName = element.localName
   return tagName == "meta" && element.getAttribute("name") == name
-}
-
-// Compare elements as if their nonces were blank, without blanking the
-// elements themselves: a script's nonce decides whether it may run.
-export function elementWithBlankNonce(element) {
-  if (element.getAttribute("nonce")) {
-    const clone = element.cloneNode(true)
-    clone.setAttribute("nonce", "")
-    return clone
-  } else {
-    return element
-  }
 }
