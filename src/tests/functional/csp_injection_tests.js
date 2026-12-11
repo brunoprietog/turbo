@@ -62,17 +62,16 @@ test("a restoration visit runs the trusted scripts again and still blocks the re
 })
 
 test("a restoration visit runs nonced scripts again without a csp-nonce meta tag", async ({ page }) => {
-  await page.route("**/__turbo/csp_injection/**", async (route) => {
-    const response = await route.fetch()
-    const body = (await response.text()).replace(/<meta name="csp-nonce"[^>]*>/, "")
-    await route.fulfill({ response, body })
-  })
+  const nonceMeta = page.locator('meta[name="csp-nonce"]')
   await visitDestination(page)
+  await nonceMeta.evaluate((element) => element.remove())
   await page.click("#source")
   await expect(page.locator("h1")).toHaveText("Source")
+  await nonceMeta.evaluate((element) => element.remove())
   await page.goBack()
   await expect(page.locator("h1")).toHaveText("Destination")
 
+  await expect(nonceMeta).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => window.bodyTrustedRuns)).toEqual(2)
   expect(await page.evaluate(() => window.bodyInjectedRan)).toBeUndefined()
 })
