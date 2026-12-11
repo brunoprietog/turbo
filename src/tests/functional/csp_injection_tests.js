@@ -75,7 +75,6 @@ test("a restoration visit runs nonced scripts again without a csp-nonce meta tag
 
   await expect.poll(() => page.evaluate(() => window.bodyTrustedRuns)).toEqual(2)
   expect(await page.evaluate(() => window.bodyInjectedRan)).toBeUndefined()
-  await page.unrouteAll({ behavior: "wait" })
 })
 
 test("a frame render runs only its nonced scripts", async ({ page }) => {
