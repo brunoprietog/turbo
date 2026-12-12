@@ -83,6 +83,63 @@ test("a page refresh does not abort an in-flight form submission", async ({ page
   await nextEventNamed(page, "turbo:load")
 })
 
+for (const [result, submitter] of [
+  ["successful", "#standard-post-form-submit"],
+  ["failed", "#reject form.unprocessable_content input[type=submit]"]
+]) {
+  test(`ignores the late ${result} response of a superseded form submission`, async ({ page }) => {
+    const firstResponse = await page.evaluateHandle(() => {
+      let release
+      let responseHTML
+      const paused = new Promise((resolve) => (release = resolve))
+      const renderedHeadings = []
+
+      addEventListener("turbo:before-fetch-response", ({ detail: { fetchResponse } }) => {
+        responseHTML = fetchResponse.responseHTML.then(async (html) => {
+          await paused
+          return html
+        })
+        Object.defineProperty(fetchResponse, "responseHTML", { value: responseHTML })
+      }, { once: true })
+
+      addEventListener("turbo:before-render", ({ detail: { newBody } }) => {
+        renderedHeadings.push(newBody.querySelector("h1")?.textContent)
+      })
+
+      return {
+        async resume() {
+          release()
+          await responseHTML
+        },
+        renderedHeadings
+      }
+    })
+
+    await page.click(submitter)
+    await nextEventNamed(page, "turbo:submit-end")
+
+    let receiveRequest
+    const request = new Promise((resolve) => (receiveRequest = resolve))
+    await page.route("**/__turbo/redirect", receiveRequest)
+
+    await page.click("#standard form[data-turbo-frame=_top] button")
+    const heldRequest = await request
+    try {
+      await firstResponse.evaluate(async ({ resume }) => {
+        await resume()
+        await new Promise(requestAnimationFrame)
+      })
+    } finally {
+      if (!heldRequest.request().failure()) await heldRequest.continue()
+    }
+
+    await expect(page).toHaveURL(withPathname("/src/tests/fixtures/one.html"))
+    await expect(page.locator("h1")).toHaveText("One")
+    expect(await firstResponse.evaluate(({ renderedHeadings }) => renderedHeadings)).toEqual(["One"])
+    await firstResponse.dispose()
+  })
+}
+
 test("a page refresh runs after a retained form submission has stopped", async ({ page }) => {
   await page.click("#standard form.no-content input[type=submit]")
   await nextEventNamed(page, "turbo:submit-end")
@@ -118,6 +175,44 @@ test("form submission with confirmation confirmed", async ({ page }) => {
   await nextEventNamed(page, "turbo:load")
   expect(await formSubmitStarted(page)).toEqual("true")
   await expect(page).toHaveURL(withPathname("/src/tests/fixtures/one.html"))
+})
+
+for (const method of ["get", "post"]) {
+  test(`${method.toUpperCase()} form submission includes fields added during confirmation`, async ({ page }) => {
+    await page.evaluate((method) => {
+      document.getElementById("secondary_submitter").formMethod = method
+      window.Turbo.config.forms.confirm = async (_message, form) => {
+        const input = document.createElement("input")
+        input.type = "hidden"
+        input.name = "confirmed"
+        input.value = "yes"
+        form.append(input)
+        return true
+      }
+    }, method)
+
+    await page.click("#standard form.confirm #secondary_submitter")
+
+    await expect(page).toHaveURL(withSearchParam("confirmed", ["yes"]))
+    await expect(page).toHaveURL(withSearchParam("greeting", ["secondary_submitter"]))
+  })
+}
+
+test("does not start a confirmed submission replaced while collecting form data", async ({ page }) => {
+  await page.evaluate(() => {
+    const confirmedForm = document.querySelector("#standard form.confirm")
+    const replacementForm = document.querySelector("#standard form[data-turbo-frame=_top]")
+    window.Turbo.config.forms.confirm = () => Promise.resolve(true)
+    window.confirmedRequests = 0
+
+    confirmedForm.addEventListener("formdata", () => replacementForm.requestSubmit(), { once: true })
+    confirmedForm.addEventListener("turbo:before-fetch-request", () => window.confirmedRequests++)
+  })
+
+  await page.click("#standard form.confirm input[type=submit]")
+
+  await expect(page).toHaveURL(withPathname("/src/tests/fixtures/one.html"))
+  expect(await page.evaluate(() => window.confirmedRequests)).toBe(0)
 })
 
 test("form submission with confirmation cancelled", async ({ page }) => {

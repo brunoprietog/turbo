@@ -1,5 +1,6 @@
-import { activateScriptElement, elementIsStylesheet, waitForLoad } from "../../util"
+import { activateScriptElement, deactivateNoscriptElements, waitForLoad } from "../../util"
 import { Renderer } from "../renderer"
+import { HeadSnapshot } from "./head_snapshot"
 
 export class PageRenderer extends Renderer {
   #reloadLocation
@@ -75,6 +76,7 @@ export class PageRenderer extends Renderer {
   }
 
   async replaceBody() {
+    deactivateNoscriptElements(this.newElement)
     await this.preservingPermanentElements(async () => {
       this.activateNewBody()
       await this.assignNewBody()
@@ -87,11 +89,16 @@ export class PageRenderer extends Renderer {
 
   async copyNewHeadStylesheetElements() {
     const loadingElements = []
+    const stylesheetElements = this.newHeadStylesheetElements
+    const hasOnlyDynamicStylesheets = stylesheetElements.length > 0 && stylesheetElements.every(isDynamicStylesheet)
+    const insertionPoints = this.willRender && hasOnlyDynamicStylesheets ?
+      this.#dynamicStylesheetInsertionPoints :
+      undefined
 
-    for (const element of this.newHeadStylesheetElements) {
+    for (const element of stylesheetElements) {
       loadingElements.push(waitForLoad(element))
 
-      document.head.appendChild(element)
+      document.head.insertBefore(element, insertionPoints?.get(element) ?? null)
     }
 
     await Promise.all(loadingElements)
@@ -128,6 +135,8 @@ export class PageRenderer extends Renderer {
   }
 
   isCurrentElementInElementList(element, elementList) {
+    const comparableElement = HeadSnapshot.elementWithBlankNonce(element)
+
     for (const [index, newElement] of elementList.entries()) {
       // if title element...
       if (element.tagName == "TITLE") {
@@ -141,7 +150,7 @@ export class PageRenderer extends Renderer {
       }
 
       // if any other element...
-      if (newElement.isEqualNode(element)) {
+      if (comparableElement.isEqualNode(HeadSnapshot.elementWithBlankNonce(newElement))) {
         elementList.splice(index, 1)
         return true
       }
@@ -164,18 +173,7 @@ export class PageRenderer extends Renderer {
 
   activateNewBody() {
     document.adoptNode(this.newElement)
-    this.deactivateNoscriptStylesheetElements()
     this.activateNewBodyScriptElements()
-  }
-
-  deactivateNoscriptStylesheetElements() {
-    for (const noscriptElement of this.newElement.querySelectorAll("noscript")) {
-      for (const child of [...noscriptElement.children]) {
-        if (elementIsStylesheet(child)) {
-          child.remove()
-        }
-      }
-    }
   }
 
   activateNewBodyScriptElements() {
@@ -190,9 +188,7 @@ export class PageRenderer extends Renderer {
   }
 
   get unusedDynamicStylesheetElements() {
-    return this.oldHeadStylesheetElements.filter((element) => {
-      return element.getAttribute("data-turbo-track") === "dynamic"
-    })
+    return this.oldHeadStylesheetElements.filter(isDynamicStylesheet)
   }
 
   get oldHeadStylesheetElements() {
@@ -220,6 +216,35 @@ export class PageRenderer extends Renderer {
   }
 
   // Private
+
+  get #dynamicStylesheetInsertionPoints() {
+    const insertionPoints = new Map()
+    const currentElements = this.currentHeadSnapshot.detailsByOuterHTML
+    const liveStylesheets = [...document.head.querySelectorAll(":scope > style, :scope > link[rel~=stylesheet]")]
+    const stylesheetKeys = new Set(liveStylesheets.map((element) => HeadSnapshot.elementWithBlankNonce(element).outerHTML))
+    if (stylesheetKeys.size !== liveStylesheets.length) return
+
+    const removedStylesheets = new Set(this.unusedDynamicStylesheetElements)
+    const retainedStylesheets = liveStylesheets.filter((element) => !removedStylesheets.has(element))
+    const incomingElements = Object.entries(this.newHeadSnapshot.detailsByOuterHTML).reverse()
+    let followingStylesheet = null
+
+    // Match retained stylesheets from the end so insertions cannot cross extra styles in the live head.
+    for (const [outerHTML, { type, elements: [element, duplicate] }] of incomingElements) {
+      if (type !== "stylesheet") continue
+      if (duplicate) return
+
+      const currentElement = currentElements[outerHTML]?.elements[0]
+      if (currentElement) {
+        if (retainedStylesheets.pop() !== currentElement) return
+        followingStylesheet = currentElement
+      } else if (followingStylesheet) {
+        insertionPoints.set(element, followingStylesheet)
+      }
+    }
+
+    return insertionPoints
+  }
 
   get #hasCompatibleTrackedElements() {
     if (this.willRender) {
@@ -261,7 +286,10 @@ export class PageRenderer extends Renderer {
     const suppliedElements = this.#getProvisionalElementsInDocumentOrder(this.newHeadSnapshot)
     const unusedElements = [...currentElements]
     const mergedElements = suppliedElements.map((element) => {
-      const index = unusedElements.findIndex((currentElement) => currentElement.isEqualNode(element))
+      const comparableElement = HeadSnapshot.elementWithBlankNonce(element)
+      const index = unusedElements.findIndex((currentElement) =>
+        comparableElement.isEqualNode(HeadSnapshot.elementWithBlankNonce(currentElement))
+      )
       return index < 0 ? element : unusedElements.splice(index, 1)[0]
     })
 
@@ -322,4 +350,8 @@ export class PageRenderer extends Renderer {
     }
     return false
   }
+}
+
+function isDynamicStylesheet(element) {
+  return element.getAttribute("data-turbo-track") === "dynamic"
 }

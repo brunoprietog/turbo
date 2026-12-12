@@ -25,6 +25,28 @@ test("a Turbo visit does not run scripts the page's policy would block", async (
   })
 })
 
+test("a Turbo visit keeps a matching head preload with a hidden nonce", async ({ page }) => {
+  await page.goto("/__turbo/csp_injection/source")
+  const preload = await page.locator("#turbo-preload").elementHandle()
+
+  await page.click("#destination")
+  await expect(page.locator("h1")).toHaveText("Destination")
+
+  expect(await preload.evaluate((element) => element.isConnected)).toBe(true)
+})
+
+test("a promoted frame visit keeps a matching head preload with a hidden nonce", async ({ page }) => {
+  await page.goto("/__turbo/csp_injection/source")
+  const preload = await page.locator("#turbo-preload").elementHandle()
+
+  await page.locator("#frame-link").evaluate((element) => element.dataset.turboAction = "advance")
+  await page.click("#frame-link")
+  await expect(page).toHaveTitle("CSP injection frame")
+
+  expect(await preload.evaluate((element) => element.isConnected)).toBe(true)
+  await expect(page.locator("#turbo-preload")).toHaveCount(1)
+})
+
 test("a restoration visit runs the trusted scripts again and still blocks the rest", async ({ page }) => {
   await visitDestination(page)
   await page.click("#source")
@@ -40,20 +62,18 @@ test("a restoration visit runs the trusted scripts again and still blocks the re
 })
 
 test("a restoration visit runs nonced scripts again without a csp-nonce meta tag", async ({ page }) => {
-  await page.route("**/__turbo/csp_injection/**", async (route) => {
-    const response = await route.fetch()
-    const body = (await response.text()).replace(/<meta name="csp-nonce"[^>]*>/, "")
-    await route.fulfill({ response, body })
-  })
+  const nonceMeta = page.locator('meta[name="csp-nonce"]')
   await visitDestination(page)
+  await nonceMeta.evaluate((element) => element.remove())
   await page.click("#source")
   await expect(page.locator("h1")).toHaveText("Source")
+  await nonceMeta.evaluate((element) => element.remove())
   await page.goBack()
   await expect(page.locator("h1")).toHaveText("Destination")
 
+  await expect(nonceMeta).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => window.bodyTrustedRuns)).toEqual(2)
   expect(await page.evaluate(() => window.bodyInjectedRan)).toBeUndefined()
-  await page.unrouteAll({ behavior: "wait" })
 })
 
 test("a frame render runs only its nonced scripts", async ({ page }) => {
