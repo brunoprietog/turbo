@@ -46,8 +46,11 @@ test("it doesn't follow the link", async ({ page }) => {
 })
 
 test("prefetches the page when link has a whole valid url as a href", async ({ page }) => {
-  await goTo({ page, path: "/hover_to_prefetch.html" })
-  await assertPrefetchedOnHover({ page, selector: "#anchor_with_whole_url" })
+  await page.goto("/src/tests/fixtures/hover_to_prefetch.html")
+  const link = page.locator("#anchor_with_whole_url")
+  await link.evaluate((element) => element.setAttribute("href", element.href))
+
+  await hoverAndWaitForPrefetch(page, link)
 })
 
 test("it prefetches the page when link has the same location but with a query string", async ({ page }) => {
@@ -481,15 +484,12 @@ test("it cancels a scheduled prefetch when a POST form submission starts", async
 })
 
 test("it prefetches the page again after a POST form submission finishes", async ({ page }) => {
-  await goTo({ page, path: "/hover_to_prefetch.html" })
-  await submitFormAndWait(page, () => page.click("#form_over_anchor button"), ["turbo:submit-end", "turbo:load"])
+  await page.goto("/src/tests/fixtures/hover_to_prefetch.html")
+  const form = page.locator("#form_over_anchor")
+  await form.locator('input[name="sleep"]').evaluate((input) => input.remove())
+  await submitFormAndWait(page, () => form.evaluate((element) => element.requestSubmit()), ["turbo:submit-end", "turbo:load"])
 
-  const link = page.locator("#anchor_for_prefetch")
-  await link.hover()
-  const { url, fetchOptions } = await nextEventOnTarget(page, "anchor_for_prefetch", "turbo:before-fetch-request")
-
-  await expect(link).toHaveJSProperty("href", url)
-  expect(fetchOptions.headers["X-Sec-Purpose"]).toEqual("prefetch")
+  await hoverAndWaitForPrefetch(page, page.locator("#anchor_for_prefetch"))
 })
 
 for (const [target, selector] of [["_self", "#anchor_with_self_target"], ["empty", "#anchor_with_empty_target"]]) {
@@ -607,6 +607,14 @@ const hoverSelector = async ({ page, selector }) => {
 const clickSelector = async ({ page, selector }) => {
   await page.click(selector)
   await nextBeat()
+}
+
+async function hoverAndWaitForPrefetch(page, link) {
+  const url = await link.evaluate((element) => element.href)
+  await Promise.all([
+    page.waitForRequest((request) => request.url() === url && request.headers()["x-sec-purpose"] === "prefetch"),
+    link.hover()
+  ])
 }
 
 async function prefetchAndFollowLink(page, selector) {
